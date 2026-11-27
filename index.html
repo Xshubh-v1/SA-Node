@@ -2693,13 +2693,14 @@ uniform vec2 uTexel;
     
   }
   var P0 = new T.Vector3(), P1 = new T.Vector3(), tmp = new T.Vector3();
+  var sstep = function (a, b, x) { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
   function pathAt(s, out) {
-    // Smooth, gliding fly-by: lazy S-curves + gentle rises and dips (roller-coaster style), starting fully off-screen right and leaving fully off-screen left.
-    var t = Math.max(0, s), S = 0.12 * Math.pow(1.9 / 0.12, Math.pow(t, 0.78));      // apparent width (fraction of screen): far -> right in your face
-    var d = CAR_LEN / (2 * tanH * S), tc = Math.min(t, 1), sw = Math.sin(Math.PI * tc);
-    var lat = 0.26 * Math.sin(6.9 * t + 0.5) * sw;
-    var nx = lerp(1.27, -3.2, Math.pow(t, 2.3)) + lat;
-    var ny = lerp(0.03, -0.3, Math.pow(t, 1.3)) + 0.075 * Math.sin(5.6 * t + 0.9) * sw + 0.05 * sw;
+    // Magical fly-by: the car sweeps in from the right, carves big S-swoops left and right (with dips and climbs), then slides out to the left.
+    var t = Math.max(0, s), S = 0.12 * Math.pow(1.9 / 0.12, Math.pow(t, 0.72));                // apparent width (fraction of screen)
+    var d = CAR_LEN / (2 * tanH * S), w = sstep(0.1, 0.34, t) * (1 - sstep(0.74, 0.95, t)), room = Math.max(0.12, 1 - 0.55 * S);
+    var base = 1.27 - 1.07 * sstep(0.0, 0.5, t) - 0.7 * sstep(0.45, 0.8, t) - 2.9 * sstep(0.72, 1.0, t);   // sweeps in, drifts to the left, then leaves the frame completely
+    var nx = base + 0.8 * room * w * Math.sin(13.0 * t + 0.6);
+    var ny = lerp(-0.02, -0.3, Math.pow(t, 1.3)) + 0.165 * w * Math.sin(9.4 * t + 2.1) + 0.05 * Math.sin(Math.PI * Math.min(t, 1));
     out.set(nx * d * tanH, ny * d * tanV, -d); return out;
   }
   var F = new T.Vector3(), UPV = new T.Vector3(), XL = new T.Vector3(), ZL = new T.Vector3(), M = new T.Matrix4(), Q = new T.Quaternion(), P2 = new T.Vector3(), px = 0, py = 0, tpx = 0, tpy = 0, dtS = 1, carInit = false;
@@ -2707,9 +2708,11 @@ uniform vec2 uTexel;
   function place() {
     if (!carReady) return; var s = clamp(cur, 0, 1);
     pathAt(s, P0); pathAt(s + 0.007, P1); pathAt(Math.max(0, s - 0.007), P2); F.subVectors(P1, P2); if (F.lengthSq() < 1e-9) F.set(-0.3, 0, 1); F.normalize();
-    var sw = Math.sin(Math.PI * s), roll = -0.34 * Math.sin(6.9 * s + 0.5) * sw + 0.06 * Math.sin(now * 0.0011) + px * 0.1;      // banks into every turn, with a tiny hover sway
+    var cw = sstep(0.1, 0.34, s) * (1 - sstep(0.74, 0.95, s)), thx = 13.0 * s + 0.6, thy = 9.4 * s + 2.1;
+    F.x += 0.5 * cw * Math.cos(thx); F.y += 0.3 * cw * Math.cos(thy); F.normalize();      // the nose really points into every swoop and climb
+    var roll = -0.5 * cw * Math.sin(thx) + 0.1 * cw * Math.sin(thy + 1.3) + 0.05 * Math.sin(now * 0.0011) + px * 0.1;      // hard bank into every turn + tiny hover sway
     UPV.set(0, 1, 0).applyAxisAngle(F, roll); XL.copy(F).multiplyScalar(-1); ZL.crossVectors(XL, UPV).normalize(); UPV.crossVectors(ZL, XL).normalize();
-    M.makeBasis(XL, UPV, ZL); Q.setFromRotationMatrix(M); if (!carInit) { car.quaternion.copy(Q); carInit = true; } else car.quaternion.slerp(Q, 1 - Math.exp(-dtS * 9));
+    M.makeBasis(XL, UPV, ZL); Q.setFromRotationMatrix(M); if (!carInit) { car.quaternion.copy(Q); carInit = true; } else car.quaternion.slerp(Q, 1 - Math.exp(-dtS * 10));
     P0.y += 0.012 * Math.sin(now * 0.0016) * (-P0.z) * tanV; car.position.copy(P0);      // gentle hover bob
     // headlight glow grows as it approaches
     var near = smooth((s - 0.25) / 0.6);
