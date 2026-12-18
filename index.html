@@ -1598,12 +1598,12 @@ const IMG = {'classmates-tushti':'data:image/webp;base64,UklGRrinAABXRUJQVlA4IKy
           return pcBoom;
         }
         function pcCtxTime(perfMs) {      // when (in AudioContext time) a sound must start to be HEARD at perf time perfMs (output latency included)
-          const c = sound.ctx; let ct = c.currentTime, pt = performance.now();
-          try { const o = c.getOutputTimestamp && c.getOutputTimestamp(); if (o && o.performanceTime > 0 && o.contextTime > 0) { ct = o.contextTime; pt = o.performanceTime; } else ct -= Math.min(c.outputLatency || 0, 0.25); } catch (e) { ct -= Math.min(c.outputLatency || 0, 0.25); }
-          return ct + (perfMs - pt) / 1000;
+          const c = sound.ctx, simple = c.currentTime + (perfMs - performance.now()) / 1000 - Math.min(c.outputLatency || 0, 0.25);
+          try { const o = c.getOutputTimestamp && c.getOutputTimestamp(); if (o && o.performanceTime > 0 && o.contextTime > 0) { const t = o.contextTime + (perfMs - o.performanceTime) / 1000; if (Math.abs(t - simple) < 0.3) return t; } } catch (e) {}
+          return simple;
         }
         function pcSound(t0, flashMs) {
-          if (sound.isMuted || !pcBoom || !sound.ctx || !sound.out) return; const c = sound.ctx, when = pcCtxTime(t0 + flashMs);
+          if (sound.isMuted || !pcBoom || !sound.ctx || !sound.out) return; const c = sound.ctx, when = pcCtxTime(t0 + flashMs + 24);      // +24 ms: the frame reaches the screen a little after it is drawn
           const src = c.createBufferSource(); src.buffer = pcBoom; const g = c.createGain(); g.gain.value = 0.6; src.connect(g); g.connect(sound.out); src.start(Math.max(when - pcOnset, c.currentTime));
           const rs = Math.max(pcCtxTime(t0 + 120), c.currentTime), re = when - 0.04, dur = re - rs;
           if (dur > 0.3) {      // rising charge-up, cut just before the hit
@@ -1625,15 +1625,15 @@ const IMG = {'classmates-tushti':'data:image/webp;base64,UklGRrinAABXRUJQVlA4IKy
         }
         async function startPetal() {
           if (pcBusy || pcOpen || bookState !== 'unlocked') return; pcBusy = true;
-          const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, FLASH = reduce ? 650 : 1500, t0 = performance.now(), W = innerWidth, H = innerHeight;
-          pcPreload(); pcLoadBoom().then(() => pcSound(t0, FLASH)); pcHaptics(FLASH);
+          const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, FLASH = reduce ? 650 : 1500, W = innerWidth, H = innerHeight;
+          pcPreload(); const boomP = pcLoadBoom();
           const bi = document.querySelector('#bk .bk-img'), br = bi.getBoundingClientRect(), cx = br.left + br.width / 2, cy = br.top + br.height / 2;
           const gl = document.getElementById('bk-glow'), pf = document.createElement('div'); pf.className = 'pf'; pf.style.setProperty('--cx', cx + 'px'); pf.style.setProperty('--cy', cy + 'px');
           pf.innerHTML = '<div class="pf-dim"></div><div class="pf-beams a"></div><div class="pf-beams b"></div><div class="pf-core"></div><div class="pf-book" style="left:' + br.left + 'px;top:' + br.top + 'px;width:' + br.width + 'px;height:' + br.height + 'px"><div class="pf-bi"><img class="base" alt="" src="' + bi.src + '"><img class="pg" alt="" src="' + gl.src + '"></div></div><div class="pf-ring"></div><div class="pf-burst"></div><div class="pf-flash"></div>';
           const q = (s) => pf.querySelector(s); q('.pf-beams.a').style.background = pcRays(22, 7); q('.pf-beams.b').style.background = pcRays(15, 91);
           pcSaved = window.scrollY; document.documentElement.style.overflow = 'hidden'; document.body.appendChild(pf);
           bkRoot.style.visibility = 'hidden'; if (scanMe) scanMe.style.visibility = 'hidden';
-          const A = (el, kf, o) => el.animate(kf, Object.assign({ fill: 'forwards' }, o));
+          const anims = [], A = (el, kf, o) => { const a = el.animate(kf, Object.assign({ fill: 'forwards' }, o)); a.pause(); anims.push(a); return a; };
           A(q('.pf-dim'), [{ opacity: 0 }, { opacity: 1 }], { duration: 760, easing: 'cubic-bezier(.2,.7,.2,1)' });
           A(q('.pf-book'), [{ transform: 'translate(0,0) scale(1)' }, { transform: 'translate(' + (W / 2 - cx) + 'px,' + (H * 0.45 - cy) + 'px) scale(1.14)' }], { duration: 1000, easing: 'cubic-bezier(.22,.8,.2,1)' });
           const sk = [{ transform: 'translate(0,0) rotate(0deg)', offset: 0 }], sN = 16;
@@ -1644,13 +1644,21 @@ const IMG = {'classmates-tushti':'data:image/webp;base64,UklGRrinAABXRUJQVlA4IKy
           A(q('.pf-core'), [{ opacity: 0, transform: 'scale(.05)' }, { opacity: 0.55, transform: 'scale(.35)', offset: 0.55 }, { opacity: 1, transform: 'scale(1)' }], { duration: FLASH - 40, easing: 'cubic-bezier(.5,0,.9,.4)' });
           A(q('.pf-beams.a'), [{ opacity: 0, transform: 'rotate(0deg) scale(.45)' }, { opacity: 0.95, transform: 'rotate(16deg) scale(1.02)' }], { duration: FLASH - 60, delay: 260, easing: 'cubic-bezier(.4,0,.7,.6)' });
           A(q('.pf-beams.b'), [{ opacity: 0, transform: 'rotate(0deg) scale(.4)' }, { opacity: 0.7, transform: 'rotate(-11deg) scale(.95)' }], { duration: FLASH - 80, delay: 420, easing: 'cubic-bezier(.4,0,.7,.6)' });
-          const tf = FLASH - (performance.now() - t0);
+          const tf = FLASH;
           A(q('.pf-ring'), [{ opacity: 0.95, transform: 'scale(.2)' }, { opacity: 0, transform: 'scale(5.5)' }], { duration: 760, delay: tf, easing: 'cubic-bezier(.1,.7,.2,1)' });
           A(q('.pf-burst'), [{ opacity: 1, transform: 'scale(.1)' }, { opacity: 1, transform: 'scale(15)' }], { duration: 560, delay: tf, easing: 'cubic-bezier(.08,.7,.18,1)' });
           const flash = q('.pf-flash'); A(flash, [{ opacity: 0 }, { opacity: 1 }], { duration: 170, delay: tf, easing: 'cubic-bezier(.1,.8,.3,1)' });
           A(q('.pf-core'), [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1.7)' }], { duration: 300, delay: tf, easing: 'ease-out', composite: 'replace' });
+          // everything is built (paused): wait until pictures + sound are decoded and the audio clock runs, then start picture, sound and vibration from ONE common start frame
+          await Promise.all([].slice.call(pf.querySelectorAll('img')).map(i => (i.decode ? i.decode().catch(() => {}) : null)));
+          await Promise.all(anims.map(a => a.ready.catch(() => {})));
+          await boomP;
+          try { const c = sound.ctx; if (c && c.state !== 'running') await Promise.race([c.resume(), pcWait(400)]); } catch (e) {}
+          const startT = await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(ts => res(ts))));
+          anims.forEach(a => { a.startTime = startT; });
+          pcSound(startT, FLASH); pcHaptics(FLASH);
           // fully white: swap the page for the preloaded one underneath
-          await pcWait(Math.max(0, FLASH + 190 - (performance.now() - t0)));
+          await pcWait(Math.max(0, FLASH + 190 - (performance.now() - startT)));
           const landingEl = document.getElementById('landing'); if (landingEl) landingEl.style.display = 'none';
           if (window.TT) window.TT.decks.forEach(d => { if (d.state === 'playing' || d.state === 'swing') d.stop(false); });
           if (window.__A && window.__A.songMode) window.__A.songMode(true);
